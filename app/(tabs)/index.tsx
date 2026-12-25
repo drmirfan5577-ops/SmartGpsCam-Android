@@ -6,12 +6,13 @@ import {
   StyleSheet,
   ActivityIndicator,
   StatusBar,
+  Platform,
 } from 'react-native';
 import { CameraView, CameraType, FlashMode, useCameraPermissions } from 'expo-camera';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { MaterialIcons } from '@expo/vector-icons';
-import Slider from '@react-native-community/slider';
+import Slider from '@/components/ui/RangeSlider';
 import { useAlert } from '@/template';
 import { useLocation } from '@/hooks/useLocation';
 import { Colors, Spacing, FontSize, Radius, GlassShadow } from '@/constants/theme';
@@ -20,6 +21,8 @@ import GpsStamp from '@/components/ui/GpsStamp';
 import SpeedHUD from '@/components/ui/SpeedHUD';
 import CompassHUD from '@/components/ui/CompassHUD';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const isWeb = Platform.OS === 'web';
 
 const SETTINGS_KEY = 'sgc_camera_settings';
 
@@ -96,6 +99,9 @@ export default function CameraScreen() {
   const [settings, setSettings] = useState<CameraSettings>(DEFAULT_SETTINGS);
   const [isRecording, setIsRecording] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [cameraError, setCameraError] = useState('');
+  const [requesting, setRequesting] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [cameraReady, setCameraReady] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const [recordDuration, setRecordDuration] = useState(0);
@@ -113,9 +119,15 @@ export default function CameraScreen() {
   useFocusEffect(
     useCallback(() => {
       loadSettings().then(setSettings);
-      // Reset camera ready state on re-focus to avoid stale ref
+      setFocused(true);
       setCameraReady(false);
-      setTimeout(() => setCameraReady(true), 500);
+      setCameraError('');
+      return () => {
+        setFocused(false);
+        if (countdownRef.current) clearInterval(countdownRef.current);
+        countdownRef.current = null;
+        setCountdown(0);
+      };
     }, [])
   );
 
@@ -259,8 +271,21 @@ export default function CameraScreen() {
   const locationLabel = geoResult?.city ||
     (isTracking ? (isGeoLoading ? 'Locating...' : formattedLat) : 'No GPS');
 
-  // ── Permissions ──
-  if (!permission?.granted) {
+  const enableCamera = async () => {
+    setRequesting(true);
+    try {
+      const response = await requestPermission();
+      setCameraError(response.granted ? '' : isWeb
+        ? 'Allow camera access in your browser settings and check that a camera is connected.'
+        : 'Allow camera access in your device settings, then try again.');
+    } catch {
+      setCameraError('Camera access is unavailable. Check your camera and try again.');
+    } finally {
+      setRequesting(false);
+    }
+  };
+
+  if (!permission?.granted || cameraError) {
     return (
       <View style={styles.permContainer}>
         <StatusBar barStyle="dark-content" backgroundColor={Colors.background} />
@@ -268,13 +293,15 @@ export default function CameraScreen() {
           <View style={styles.permIcon}>
             <MaterialIcons name="camera-alt" size={40} color={Colors.primary} />
           </View>
-          <Text style={styles.permTitle}>Camera Access Required</Text>
+          <Text style={styles.permTitle}>{cameraError ? 'Camera Unavailable' : 'Camera Access Required'}</Text>
           <Text style={styles.permSub}>
-            SmartGpsCam needs camera access to capture GPS-stamped photos and videos.
+            {cameraError || 'Enable your camera to take photos. You can open Gallery or Settings at any time.'}
           </Text>
-          <TouchableOpacity style={styles.permBtn} onPress={requestPermission} activeOpacity={0.85}>
+          <TouchableOpacity style={styles.permBtn} onPress={enableCamera} disabled={requesting} activeOpacity={0.85}>
             <MaterialIcons name="lock-open" size={18} color="#fff" />
-            <Text style={styles.permBtnText}>Grant Camera Access</Text>
+            <Text style={styles.permBtnText}>
+              {requesting ? 'Checking Camera…' : cameraError ? 'Try Again' : 'Grant Camera Access'}
+            </Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -286,16 +313,20 @@ export default function CameraScreen() {
       <StatusBar barStyle="light-content" backgroundColor="transparent" translucent />
 
       {/* ── CAMERA VIEWFINDER ── */}
-      <CameraView
+      {focused && <CameraView
         ref={cameraRef}
         style={StyleSheet.absoluteFill}
         facing={settings.facing as CameraType}
         flash={settings.flash as FlashMode}
-        mode={settings.captureMode}
+        mode={!isWeb && settings.captureMode === 'video' ? 'video' : 'picture'}
         zoom={settings.zoomLevel}
         videoQuality={settings.resolution === 'HD' ? '720p' : '1080p'}
         onCameraReady={() => setCameraReady(true)}
-      />
+        onMountError={() => {
+          setCameraReady(false);
+          setCameraError('Check that your camera is connected and available, then try again.');
+        }}
+      />}
 
       {/* Night mode green tint */}
       {settings.nightMode && (
@@ -343,14 +374,14 @@ export default function CameraScreen() {
       {/* ══ COMPASS HUD (left sidebar) ══ */}
       <CompassHUD
         visible={settings.showCompass}
-        heading={gpsData?.heading}
+        heading={gpsData?.heading ?? null}
       />
 
       {/* ══ SPEED HUD (right sidebar) ══ */}
       <SpeedHUD
         visible={settings.showSpeed}
         speedKmh={speedKmh}
-        heading={gpsData?.heading}
+        heading={gpsData?.heading ?? null}
       />
 
       {/* Zoom toggle button */}
@@ -382,6 +413,7 @@ export default function CameraScreen() {
           ))}
           <Slider
             style={styles.vertSlider}
+            accessibilityLabel="Camera zoom"
             minimumValue={0}
             maximumValue={1}
             step={0.01}
@@ -461,15 +493,21 @@ export default function CameraScreen() {
           {(['photo', 'video'] as const).map((mode) => (
             <TouchableOpacity
               key={mode}
-              style={[styles.modePill, settings.captureMode === mode && styles.modePillActive]}
-              onPress={() => { if (!isRecording) updateSetting({ captureMode: mode }); }}
+              style={[styles.modePill, (isWeb ? 'photo' : settings.captureMode) === mode && styles.modePillActive]}
+              onPress={() => {
+                if (isWeb && mode === 'video') {
+                  showAlert('Video Recording', 'Open the mobile app to record video.');
+                } else if (!isRecording) {
+                  updateSetting({ captureMode: mode });
+                }
+              }}
             >
               <MaterialIcons
                 name={mode === 'photo' ? 'camera-alt' : 'videocam'}
                 size={14}
-                color={settings.captureMode === mode ? '#fff' : 'rgba(255,255,255,0.6)'}
+                color={(isWeb ? 'photo' : settings.captureMode) === mode ? '#fff' : 'rgba(255,255,255,0.6)'}
               />
-              <Text style={[styles.modeTxt, settings.captureMode === mode && styles.modeTxtActive]}>
+              <Text style={[styles.modeTxt, (isWeb ? 'photo' : settings.captureMode) === mode && styles.modeTxtActive]}>
                 {mode.toUpperCase()}
               </Text>
             </TouchableOpacity>
@@ -496,13 +534,14 @@ export default function CameraScreen() {
           </TouchableOpacity>
 
           {/* Center: capture button */}
-          {settings.captureMode === 'photo' ? (
+          {(isWeb || settings.captureMode === 'photo') ? (
             <TouchableOpacity
               style={[
                 styles.captureBtn,
                 (!cameraReady || isBusy || countdown > 0) && { opacity: 0.4 },
               ]}
               onPress={handleTakePhoto}
+              accessibilityLabel="Take photo"
               disabled={!cameraReady || isBusy || countdown > 0}
               activeOpacity={0.8}
             >

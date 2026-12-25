@@ -66,8 +66,9 @@ function VideoPreview({ uri }: { uri: string }) {
 export default function GalleryScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { mediaItems, loadRecentMedia, hasPermission, requestPermission, deleteMedia } = useMediaLibrary();
+  const { mediaItems, loadRecentMedia, deleteMedia } = useMediaLibrary();
 
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<MediaItem | null>(null);
   const [filter, setFilter] = useState<FilterType>('all');
@@ -78,10 +79,15 @@ export default function GalleryScreen() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    if (!hasPermission) await requestPermission();
-    await loadRecentMedia();
-    setLoading(false);
-  }, [hasPermission, loadRecentMedia, requestPermission]);
+    setLoadFailed(false);
+    try {
+      await loadRecentMedia();
+    } catch {
+      setLoadFailed(true);
+    } finally {
+      setLoading(false);
+    }
+  }, [loadRecentMedia]);
 
   useEffect(() => { load(); }, []);
 
@@ -323,8 +329,10 @@ export default function GalleryScreen() {
           <View style={styles.emptyIcon}>
             <MaterialIcons name="photo-library" size={48} color={Colors.textMuted} />
           </View>
-          <Text style={styles.emptyTitle}>No Media Found</Text>
-          <Text style={styles.emptySub}>Capture photos or videos from the Camera tab.</Text>
+          <Text style={styles.emptyTitle}>{loadFailed ? 'Gallery Unavailable' : 'No Media Found'}</Text>
+          <Text style={styles.emptySub}>{Platform.OS === 'web'
+            ? 'Open the mobile app to browse your device gallery. Browser photos can be downloaded after capture.'
+            : loadFailed ? 'Use Refresh to try again.' : 'Capture photos or videos from the Camera tab.'}</Text>
         </View>
       ) : viewMode === 'grid' ? (
         <FlatList

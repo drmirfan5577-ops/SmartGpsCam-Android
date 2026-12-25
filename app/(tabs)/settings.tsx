@@ -14,7 +14,7 @@ import {
   Linking,
   ActivityIndicator,
 } from 'react-native';
-import Slider from '@react-native-community/slider';
+import Slider from '@/components/ui/RangeSlider';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { Colors, Spacing, FontSize, Radius, GlassShadow } from '@/constants/theme';
@@ -318,6 +318,7 @@ export default function SettingsScreen() {
               minimumValue={0}
               maximumValue={1}
               step={0.01}
+              accessibilityLabel="Default zoom"
               value={s.zoomLevel}
               onValueChange={(v) => update({ zoomLevel: parseFloat(v.toFixed(2)) })}
               minimumTrackTintColor={Colors.primary}
@@ -336,6 +337,7 @@ export default function SettingsScreen() {
               minimumValue={-1}
               maximumValue={1}
               step={0.1}
+              accessibilityLabel="Exposure"
               value={s.exposureOffset}
               onValueChange={(v) => update({ exposureOffset: parseFloat(v.toFixed(1)) })}
               minimumTrackTintColor={Colors.warning}
@@ -387,6 +389,7 @@ export default function SettingsScreen() {
               minimumValue={0}
               maximumValue={100}
               step={1}
+              accessibilityLabel="Beauty level"
               value={s.beautyLevel}
               onValueChange={(v) => update({ beautyLevel: Math.round(v) })}
               minimumTrackTintColor="#ec4899"
