@@ -59,6 +59,16 @@ export default function ReviewScreen() {
     if (saving || saved) return;
     setSaving(true);
     try {
+      if (Platform.OS === 'web') {
+        const link = document.createElement('a');
+        link.href = uri;
+        link.download = `SmartGpsCam-${capturedAt.getTime()}.jpg`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setSaved(true);
+        return;
+      }
       const gpsStamp = gpsData ? {
         latitude: gpsData.latitude,
         longitude: gpsData.longitude,
@@ -79,7 +89,7 @@ export default function ReviewScreen() {
     } finally {
       setSaving(false);
     }
-  }, [saving, saved, gpsData, uri, type, resolution, saveMedia, router, showAlert]);
+  }, [saving, saved, capturedAt, gpsData, uri, type, resolution, saveMedia, router, showAlert]);
 
   const handleDiscard = useCallback(() => {
     router.back();
@@ -246,7 +256,7 @@ export default function ReviewScreen() {
             ) : (
               <>
                 <MaterialIcons name="save-alt" size={20} color="#fff" />
-                <Text style={styles.saveBtnTxt}>Save to Gallery</Text>
+                <Text style={styles.saveBtnTxt}>{Platform.OS === 'web' ? 'Download Photo' : 'Save to Gallery'}</Text>
               </>
             )}
           </TouchableOpacity>

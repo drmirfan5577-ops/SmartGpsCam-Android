@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Animated } from 'react-native';
+import { View, Text, StyleSheet, Animated, Platform } from 'react-native';
 import { Magnetometer } from 'expo-sensors';
 import { Colors, Spacing, FontSize } from '@/constants/theme';
 
@@ -21,7 +21,7 @@ const CompassHUD = memo(({ visible, heading: gpsHeading }: CompassHUDProps) => {
   const lastHeading = useRef(0);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || Platform.OS === 'web') return;
     Magnetometer.setUpdateInterval(200);
     const sub = Magnetometer.addListener(({ x, y }) => {
       let angle = Math.atan2(y, x) * (180 / Math.PI);
@@ -46,7 +46,7 @@ const CompassHUD = memo(({ visible, heading: gpsHeading }: CompassHUDProps) => {
   const displayHeading = gpsHeading != null ? Math.round(gpsHeading) : heading;
   const cardinal = degToCardinal(displayHeading);
 
-  if (!visible) return null;
+  if (!visible || (Platform.OS === 'web' && gpsHeading == null)) return null;
 
   return (
     <View style={styles.container} pointerEvents="none">

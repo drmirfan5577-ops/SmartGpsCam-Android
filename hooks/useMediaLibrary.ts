@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { useState, useCallback } from 'react';
 import * as MediaLibrary from 'expo-media-library';
 
@@ -26,6 +27,7 @@ export function useMediaLibrary() {
   const [hasPermission, setHasPermission] = useState(false);
 
   const requestPermission = useCallback(async () => {
+    if (Platform.OS === 'web') return false;
     const { status } = await MediaLibrary.requestPermissionsAsync();
     const granted = status === 'granted';
     setHasPermission(granted);
